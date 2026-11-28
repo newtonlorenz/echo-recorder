@@ -44,6 +44,23 @@ struct RecorderView: View {
                     .font(.caption).foregroundStyle(.secondary)
                 Button("Show folder", systemImage: "folder") { NSWorkspace.shared.open(model.folder) }
             }
+            if model.exporting {
+                HStack(spacing: 12) {
+                    Text("Exporting " + model.exportTitle).font(.caption).lineLimit(1)
+                    Spacer()
+                    ProgressView(value: model.exportProgress).frame(width: 120)
+                        .accessibilityLabel("Export progress")
+                    Text("\(Int(model.exportProgress * 100))%").font(.caption.monospaced())
+                    Button("Cancel") { model.cancelExport() }
+                }
+            } else if let exported = model.lastExportURL {
+                HStack {
+                    Label("Exported " + exported.lastPathComponent, systemImage: "checkmark.circle")
+                        .font(.caption).lineLimit(1)
+                    Spacer()
+                    Button("Show export") { NSWorkspace.shared.activateFileViewerSelecting([exported]) }
+                }
+            }
             if model.library.isEmpty {
                 ContentUnavailableView("Your sound, on hand", systemImage: "waveform",
                     description: Text("Recordings stay on this Mac. Play or export them anytime."))
@@ -91,7 +108,7 @@ struct RecorderView: View {
                 ProgressView(value: model.recording ? max(0, min(1, Double(model.level + 60) / 60)) : 0)
                     .tint(accent).accessibilityLabel("Audio input level")
                 Text(model.recording && model.elapsed > 10 && model.level < -70
-                     ? "No signal yet. Check Endel and the selected input."
+                     ? "No signal yet. Check the source app and the selected input."
                      : "Saved directly to disk. No recording time limit.")
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -104,7 +121,7 @@ struct RecorderView: View {
                     .font(.headline).padding(.horizontal, 18).padding(.vertical, 10)
             }
             .buttonStyle(.borderedProminent).tint(accent).foregroundStyle(.black)
-            .disabled(model.starting || (!model.recording && (model.selected == nil || model.selected?.builtIn == true)))
+            .disabled(model.exporting || model.starting || (!model.recording && (model.selected == nil || model.selected?.builtIn == true)))
             .keyboardShortcut("r", modifiers: .command)
         }
         .padding(24).background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 20))
@@ -123,10 +140,17 @@ struct RecorderView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("Export", systemImage: "square.and.arrow.up") { model.export(audio) }
-                    .disabled(model.recording)
+                Menu {
+                    ForEach(AudioExportFormat.allCases, id: \.self) { format in
+                        Button(format.title) { model.export(audio, as: format) }
+                    }
+                } label: {
+                    Label("Export", systemImage: "square.and.arrow.up")
+                }
+                .disabled(model.recording || model.starting || model.exporting)
+                .help("Save the original CAF or a smaller, lossy M4A copy")
                 Button { deleting = audio } label: { Image(systemName: "trash") }
-                    .help("Delete recording")
+                    .help("Delete recording").disabled(model.exporting)
             }
             if model.playingURL == audio.url {
                 Slider(value: Binding(get: { model.position }, set: { model.seek($0) }),
@@ -145,7 +169,7 @@ struct RecorderView: View {
                 .font(.headline).padding(.top, 4)
             Text("Use a Do Not Disturb Focus with no allowed apps or people. Disable allowed calls, repeated calls, Time Sensitive notifications and Intelligent Breakthrough if available. Use Silent mode, and stop alarms, timers and the source app’s sleep timer.")
             Text("If Share Across Devices is enabled, switching on Do Not Disturb in Mac Control Center can apply it to the iPhone too. Echo does not switch these phone settings automatically.")
-            Text("Endel works offline. For a disconnected session, use Airplane Mode with Wi-Fi off and Bluetooth off if unnecessary. Calls and messages will not arrive normally.")
+            Text("If your source app supports offline playback, you can use Airplane Mode with Wi-Fi off and Bluetooth off if unnecessary. Test playback first. Calls and messages will not arrive normally.")
             Text("Focus and Silent mode cannot guarantee silence: critical alerts, emergency exceptions, alarms and other media may still sound. Echo records the mixed iPhone input and cannot reliably remove overlapping sounds.")
                 .foregroundStyle(.secondary)
             Link("Apple’s Focus setup guide", destination: URL(string: "https://support.apple.com/guide/iphone/set-up-a-focus-iphd6288a67f/ios")!)
@@ -157,7 +181,7 @@ struct RecorderView: View {
             Text("Start with your USB cable").font(.headline)
             Text("1. Connect and trust the iPhone while it is unlocked.")
             Text("2. In Audio MIDI Setup, select the iPhone and click Enable if it appears. Refresh the inputs here and choose it.")
-            Text("3. Play Endel and record one minute. Lock the phone midway, then stop and listen to the saved audio.")
+            Text("3. Play audio in your source app and record one minute. Lock the phone midway, then stop and listen to the saved audio.")
             Text("If USB audio is unavailable or stops when locked, use the iPhone’s headphone adapter into a stereo line-input USB audio interface.")
                 .foregroundStyle(.secondary)
             Button("Open Audio MIDI Setup") {
@@ -173,6 +197,14 @@ final class EchoDelegate: NSObject, NSApplicationDelegate {
     let recorder = Recorder()
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         recorder.stop()
+        if recorder.exporting {
+            recorder.cancelExport()
+            Task { @MainActor in
+                while self.recorder.exporting { try? await Task.sleep(for: .milliseconds(50)) }
+                sender.reply(toApplicationShouldTerminate: true)
+            }
+            return .terminateLater
+        }
         return .terminateNow
     }
 }
