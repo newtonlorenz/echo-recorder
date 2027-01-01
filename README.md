@@ -17,21 +17,32 @@ over USB or use a stereo line-input audio interface.
 
 ## Requirements and build
 
-macOS 14 or later, Xcode with its command-line tools, and an external audio input.
-The project uses Swift 5 language mode, SwiftUI, AVFAudio, Core Audio, Accelerate,
-and IOKit. Local builds use ad hoc signing; no paid developer account is needed.
-Distributed builds are not notarized.
+Echo is currently distributed as source code, not as a downloadable app release.
+You'll need macOS 14 or later and Xcode with its command-line tools. An external
+audio input is needed for recording, not for building or running synthetic checks.
+Local builds are ad hoc signed, not notarized; no paid developer account is needed.
 
-Open `EchoRecorder.xcodeproj`, select the **EchoRecorder** scheme, and Run.
-Alternatively, from a checkout:
+From Terminal:
 
 ```sh
+git clone https://github.com/newtonlorenz/echo-recorder.git
+cd echo-recorder
 bash build.sh
+codesign --verify --deep --strict "build/Echo Recorder.app"
 open "build/Echo Recorder.app"
 ```
 
+Alternatively, open `EchoRecorder.xcodeproj`, select the **EchoRecorder** scheme,
+and Run. If the build cannot find Xcode's tools, confirm Xcode is installed and
+selected in Xcode → Settings → Locations → Command Line Tools.
+
 Allow Microphone access when prompted: macOS requires it for USB audio inputs
 too. Built-in room microphones are excluded as recording sources.
+
+For a hardware-free check before connecting your first input, run `bash check.sh`
+(see [validation](docs/validation.md)). It uses synthetic audio and does not
+capture phone or microphone audio. A successful build or check does not establish
+locked-phone or long-session reliability.
 
 ## Connect an iPhone
 
